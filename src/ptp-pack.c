@@ -94,12 +94,22 @@ ptp_unpack_string(PTPParams *params, char* data, uint16_t offset, uint8_t *len)
 
 	*len=dtoh8a(&data[offset]);
 	if (*len) {
+		/* Ensure we allocate at least space for the reported length */
+		/* PTP strings are stored as UTF-16, so each char needs 2 bytes in source */
+		if (*len > PTP_MAXSTRLEN) {
+			*len = PTP_MAXSTRLEN;
+		}
 		string=malloc(*len);
+		if (string == NULL) {
+			*len = 0;
+			return NULL;
+		}
 		memset(string, 0, *len);
-		for (i=0;i<*len && i< PTP_MAXSTRLEN; i++) {
+		/* Copy characters, but ensure we don't read past valid data */
+		for (i=0;i<*len-1 && i< PTP_MAXSTRLEN-1; i++) {
 			string[i]=(char)dtoh16a(&data[offset+i*2+1]);
 		}
-		/* be paranoid! :( */
+		/* Ensure null termination */
 		string[*len-1]=0;
 	}
 	return (string);
@@ -124,7 +134,15 @@ ptp_unpack_uint32_t_array(PTPParams *params, char* data, uint16_t offset, uint32
 	uint32_t n, i=0;
 
 	n=dtoh32a(&data[offset]);
+	/* Check for integer overflow in allocation size */
+	if (n > 0 && n > SIZE_MAX / sizeof(uint32_t)) {
+		*array = NULL;
+		return 0;
+	}
 	*array = malloc (n*sizeof(uint32_t));
+	if (*array == NULL && n > 0) {
+		return 0;
+	}
 	while (n>i) {
 		(*array)[i]=dtoh32a(&data[offset+(sizeof(uint32_t)*(i+1))]);
 		i++;
@@ -138,7 +156,15 @@ ptp_unpack_uint16_t_array(PTPParams *params, char* data, uint16_t offset, uint16
 	uint32_t n, i=0;
 
 	n=dtoh32a(&data[offset]);
+	/* Check for integer overflow in allocation size */
+	if (n > 0 && n > SIZE_MAX / sizeof(uint16_t)) {
+		*array = NULL;
+		return 0;
+	}
 	*array = malloc (n*sizeof(uint16_t));
+	if (*array == NULL && n > 0) {
+		return 0;
+	}
 	while (n>i) {
 		(*array)[i]=dtoh16a(&data[offset+(sizeof(uint16_t)*(i+2))]);
 		i++;

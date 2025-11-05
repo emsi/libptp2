@@ -701,9 +701,22 @@ download:
 			if (ret==PTP_ERROR_IO) clear_stall(&ptp_usb);
 			continue;
 		}
-	
+
 		if (oi.ObjectFormat == PTP_OFC_Association)
 				goto out;
+
+		/* Validate object size to prevent DoS and integer underflow */
+		if (oi.ObjectCompressedSize == 0) {
+			fprintf(stderr, "Error: Object has zero size, skipping\n");
+			goto out;
+		}
+		/* Limit file size to 2GB to prevent excessive resource consumption */
+		if (oi.ObjectCompressedSize > 2147483648U) {
+			fprintf(stderr, "Error: Object size %u exceeds maximum allowed (2GB)\n",
+			        oi.ObjectCompressedSize);
+			goto out;
+		}
+
 		filename=(oi.Filename);
 		file=open(filename, (overwrite==OVERWRITE_EXISTING?0:O_EXCL)|O_RDWR|O_CREAT|O_TRUNC,S_IRWXU|S_IRGRP);
 		if (file==-1) {
@@ -1193,6 +1206,18 @@ save_object(PTPParams *params, uint32_t handle, char* filename, PTPObjectInfo oi
 	char *image;
 	int ret;
 	struct utimbuf timebuf;
+
+	/* Validate object size to prevent DoS and integer underflow */
+	if (oi.ObjectCompressedSize == 0) {
+		fprintf(stderr, "Error: Object has zero size, skipping\n");
+		goto out;
+	}
+	/* Limit file size to 2GB to prevent excessive resource consumption */
+	if (oi.ObjectCompressedSize > 2147483648U) {
+		fprintf(stderr, "Error: Object size %u exceeds maximum allowed (2GB)\n",
+		        oi.ObjectCompressedSize);
+		goto out;
+	}
 
 	file=open(filename, (overwrite==OVERWRITE_EXISTING?0:O_EXCL)|O_RDWR|O_CREAT|O_TRUNC,S_IRWXU|S_IRGRP);
 	if (file==-1) {
@@ -2212,7 +2237,7 @@ main(int argc, char ** argv)
 			action=ACT_GENERIC_REQ;
 			memset((void*)reqParams, 0, sizeof(uint32_t) * 5);
 			memset((void*)data_file, 0, 256);
-			sscanf(optarg, "%x,%x,%x,%x,%x,%x,%s", (uint*)&reqCode, &reqParams[0], &reqParams[1],
+			sscanf(optarg, "%x,%x,%x,%x,%x,%x,%255s", (uint*)&reqCode, &reqParams[0], &reqParams[1],
 				   &reqParams[2], &reqParams[3], &reqParams[4], data_file);
 			if (data_file[0] == 'r') {
 			  direction = PTP_DP_GETDATA;

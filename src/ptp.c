@@ -160,11 +160,12 @@ ptp_usb_senddata (PTPParams* params, PTPContainer* ptp,
 }
 
 uint16_t
-ptp_usb_getdata (PTPParams* params, PTPContainer* ptp,  unsigned int *getlen, 
+ptp_usb_getdata (PTPParams* params, PTPContainer* ptp,  unsigned int *getlen,
 		unsigned char **data)
 {
 	static uint16_t ret;
 	static PTPUSBBulkContainer usbdata;
+	uint32_t total_len;
 
 	PTP_CNT_INIT(usbdata);
 #if 0
@@ -188,9 +189,26 @@ ptp_usb_getdata (PTPParams* params, PTPContainer* ptp,  unsigned int *getlen,
 			break;
 		}
 		/* evaluate data length */
-		*getlen=dtoh32(usbdata.length)-PTP_USB_BULK_HDR_LEN;
+		total_len = dtoh32(usbdata.length);
+		/* Check for underflow and overflow */
+		if (total_len < PTP_USB_BULK_HDR_LEN) {
+			ret = PTP_ERROR_IO;
+			break;
+		}
+		*getlen=total_len-PTP_USB_BULK_HDR_LEN;
+		/* Sanity check: prevent allocation of extremely large buffers (> 100MB) */
+		if (*getlen > 100*1024*1024) {
+			ret = PTP_ERROR_IO;
+			break;
+		}
 		/* allocate memory for data if not allocated already */
-		if (*data==NULL) *data=calloc(1,*getlen);
+		if (*data==NULL) {
+			*data=calloc(1,*getlen);
+			if (*data == NULL && *getlen > 0) {
+				ret = PTP_ERROR_IO;
+				break;
+			}
+		}
 		/* copy first part of data to 'data' */
 		memcpy(*data,usbdata.payload.data,
 			PTP_USB_BULK_PAYLOAD_LEN<*getlen?
